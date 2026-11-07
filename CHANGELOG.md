@@ -1,5 +1,15 @@
 # @xpayeg/sdk
 
+## 3.2.0
+
+### Minor Changes
+
+- [#821](https://github.com/xpayeg/xpay/pull/821) [`ab33926`](https://github.com/xpayeg/xpay/commit/ab33926e601746ea8c52452ae9c742530856af9b) Thanks [@Elmosh](https://github.com/Elmosh)! - Arabic checkout. Drop-in, Elements and the 3D Secure overlay now render in Arabic or English. Without a `locale` option they follow the checkout session's language, then your account's default checkout language, then the customer's browser (Arabic when it asks for neither); before, they defaulted to English. Pass `locale: "en"` to keep English everywhere. Error messages from `confirmPayment()` and `onError` are in the same language as the form.
+
+### Patch Changes
+
+- [#821](https://github.com/xpayeg/xpay/pull/821) [`f1692c8`](https://github.com/xpayeg/xpay/commit/f1692c880946df492a9cc57034ab78d356dce6e6) Thanks [@Elmosh](https://github.com/Elmosh)! - The 3D Secure and payment overlays no longer widen your page behind them when your `body` has padding.
+
 ## 3.1.1
 
 ### Patch Changes
