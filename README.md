@@ -42,7 +42,7 @@ app.post("/api/create-checkout", async (req, res) => {
       lineItems: [
         {
           priceData: {
-            unitAmount: 50000, // 500.00 EGP in piasters
+            unitAmount: 50000, // 500.00 EGP, in the currency's smallest unit
             currency: "EGP",
             productData: { name: "Premium Plan" },
           },
