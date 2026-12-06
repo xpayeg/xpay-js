@@ -86,9 +86,8 @@ const checkout = await xpay.initCheckout({ clientSecret });
 // Destructure session fields and actions together
 const {
   status,
-  currency,
-  amountTotal,
-  amountSubtotal,
+  total,
+  chargedTotal,
   canConfirm,
   paymentMethods,
   confirm,
@@ -98,7 +97,7 @@ const {
 } = checkout;
 
 // Display in your UI
-document.getElementById("total").textContent = `${currency} ${(amountTotal / 100).toFixed(2)}`;
+document.getElementById("total").textContent = total?.amount ?? ""; // "$12.00"
 document.getElementById("methods").textContent =
   `Pay with: ${paymentMethods.map((pm) => pm.displayName).join(", ")}`;
 ```
@@ -115,20 +114,37 @@ const checkout = await xpay.initCheckout({
 
 **Session fields on the checkout object:**
 
-| Field            | Type                      | Example                             | Description                                   |
-| ---------------- | ------------------------- | ----------------------------------- | --------------------------------------------- |
-| `id`             | `string`                  | `"cs_test_abc"`                     | Session ID                                    |
-| `status`         | `SessionStatus`           | `{ type: "open" }`                  | Structured status (see below)                 |
-| `canConfirm`     | `boolean`                 | `true`                              | Whether the session is ready for confirmation |
-| `amountTotal`    | `number`                  | `52450`                             | Final total in smallest currency unit         |
-| `amountSubtotal` | `number`                  | `50000`                             | Subtotal before fees/discounts                |
-| `currency`       | `string`                  | `"EGP"`                             | ISO 4217 currency code                        |
-| `merchantName`   | `string`                  | `"My Store"`                        | Merchant display name                         |
-| `livemode`       | `boolean`                 | `false`                             | Whether live or test mode                     |
-| `paymentMethods` | `PaymentMethodInfo[]`     | `[{ type, displayName, category }]` | Available payment methods                     |
-| `lineItems`      | `CheckoutLineItem[]`      |                                     | Line items with prices and quantities         |
-| `totalDetails`   | `TotalDetailsResponseDto` |                                     | Breakdown of fees, discounts, VAT             |
-| `discounts`      | `DiscountResponseDto[]`   |                                     | Applied discounts                             |
+| Field                | Type                      | Example                             | Description                                   |
+| -------------------- | ------------------------- | ----------------------------------- | --------------------------------------------- |
+| `id`                 | `string`                  | `"cs_test_abc"`                     | Session ID                                    |
+| `status`             | `SessionStatus`           | `{ type: "open" }`                  | Structured status (see below)                 |
+| `canConfirm`         | `boolean`                 | `true`                              | Whether the session is ready for confirmation |
+| `amountTotal`        | `number`                  | `1200`                              | Total in the smallest unit of `currency`      |
+| `amountSubtotal`     | `number`                  | `1000`                              | Subtotal before fees/discounts                |
+| `currency`           | `string`                  | `"USD"`                             | Currency you priced in (ISO 4217)             |
+| `total`              | `CheckoutAmount`          | `{ amount: "$12.00", ... }`         | The total, formatted to show                  |
+| `chargedTotal`       | `CheckoutAmount`          | `{ amount: "EGP 600.00", ... }`     | What the card is charged, if converted        |
+| `presentmentDetails` | `PresentmentDetails`      | `{ presentmentAmount, ... }`        | Charged amount and rate, if converted         |
+| `merchantName`       | `string`                  | `"My Store"`                        | Merchant display name                         |
+| `livemode`           | `boolean`                 | `false`                             | Whether live or test mode                     |
+| `paymentMethods`     | `PaymentMethodInfo[]`     | `[{ type, displayName, category }]` | Available payment methods                     |
+| `lineItems`          | `CheckoutLineItem[]`      |                                     | Line items with prices and quantities         |
+| `totalDetails`       | `TotalDetailsResponseDto` |                                     | Breakdown of fees, discounts, VAT             |
+| `discounts`          | `DiscountResponseDto[]`   |                                     | Applied discounts                             |
+
+### Amounts and currencies
+
+Every amount is in `currency`, the currency you priced in, in its smallest unit (cents for USD, fils for KWD). To show the total, use `total.amount`: it is already formatted with the right decimals and the checkout's language.
+
+When you price in a currency the card can't be charged in, the card is charged in another one at a rate fixed when the checkout was created. Then `chargedTotal` shows what the card is charged, and `presentmentDetails` gives the raw amount and rate:
+
+```javascript
+total?.amount; // "USD 12.00"
+chargedTotal?.amount; // "EGP 600.00"
+presentmentDetails; // { presentmentAmount: 60000, presentmentCurrency: "EGP", exchangeRate: 50 }
+```
+
+`CheckoutAmount` is `{ amount: string, minorUnitsAmount: number, currency: string }`. Next to a charged amount, both name their currency so they never read alike.
 
 ### Session Status
 
@@ -329,7 +345,7 @@ Every update (promo codes, quantity changes, payment method selection, BIN detec
 ```javascript
 // initCheckout -- use on('change', ...)
 checkout.on("change", (session) => {
-  totalDiv.textContent = `Total: ${session.currency} ${(session.amountTotal / 100).toFixed(2)}`;
+  totalDiv.textContent = `Total: ${session.total?.amount}`;
 
   // Amounts breakdown via totalDetails
   console.log(session.totalDetails?.amountPlatformFee); // Processing fee
@@ -383,13 +399,18 @@ app.get("/api/order-status", async (req, res) => {
 **Client-side success page:**
 
 ```javascript
+// Amounts are integers in the currency's smallest unit (2 decimals for most, 3 for KWD).
+const money = (minor, currency) => {
+  const format = new Intl.NumberFormat("en", { style: "currency", currency });
+  return format.format(minor / 10 ** format.resolvedOptions().maximumFractionDigits);
+};
+
 const sessionId = new URLSearchParams(window.location.search).get("session_id");
 const session = await fetch(`/api/order-status?session_id=${sessionId}`).then((r) => r.json());
 
 document.getElementById("status").textContent =
   session.paymentStatus === "paid" ? "Payment Confirmed" : "Processing...";
-document.getElementById("total").textContent =
-  `${session.currency} ${(session.amountTotal / 100).toFixed(2)}`;
+document.getElementById("total").textContent = money(session.amountTotal, session.currency);
 
 // Amounts breakdown
 // session.totalDetails.amountDiscount       -- 0
@@ -466,13 +487,11 @@ function CheckoutPage() {
     return <div>Error: {checkoutState.error.message}</div>;
   }
 
-  const { currency, lineItems, amountTotal, confirm } = checkoutState.checkout;
+  const { total, lineItems, confirm } = checkoutState.checkout;
 
   return (
     <div>
-      <h2>
-        Total: {currency} {(amountTotal / 100).toFixed(2)}
-      </h2>
+      <h2>Total: {total?.amount}</h2>
       {lineItems?.map((item) => (
         <div key={item.id}>
           {item.price.product.name} x {item.quantity}
